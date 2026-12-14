@@ -30,3 +30,5 @@ Game sources own the facts. DODGE describes neutral rules and references. Each g
 These games remain playable examples. Their old roadmaps are parked. Keep historical source-addressed releases intact. See [History](HISTORY.md) for the original implementation sequence.
 
 E1 sandbox publication test — first release
+
+E1 sandbox publication test — second release
