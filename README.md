@@ -28,3 +28,5 @@ Game sources own the facts. DODGE describes neutral rules and references. Each g
 - **[DIRPS](game/dirps/README.md)** demonstrates a bounded RPG tutorial, Python runtime, local extensions and replay. G7 for The Missing Courier. The human player review passed.
 
 These games remain playable examples. Their old roadmaps are parked. Keep historical source-addressed releases intact. See [History](HISTORY.md) for the original implementation sequence.
+
+E1 sandbox publication test — first release
