@@ -54,7 +54,7 @@ jobs:
           fi
           python tools/beta_release_history.py guard --site . --source-sha "$GITHUB_SHA"
 
-      - run: exit 1 # E1 sandbox intentional build failure
+      - run: pip install reportlab pillow pypdf
 
       - name: Validate exporters and PnP geometry
         run: |
