@@ -316,9 +316,6 @@ jobs:
             echo "Newer main exists; previous good Pages deployment remains" >&2
             exit 1
           fi
-      - name: E1 sandbox intentional deployment failure
-        run: exit 1
-
       - name: Deploy same-run Pages artifact
         id: deployment
         uses: actions/deploy-pages@v4
