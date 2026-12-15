@@ -32,3 +32,5 @@ These games remain playable examples. Their old roadmaps are parked. Keep histor
 E1 sandbox publication test — first release
 
 E1 sandbox publication test — second release
+
+E1 sandbox documentation-only CI test
