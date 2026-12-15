@@ -122,3 +122,5 @@ jobs:
             --manifest "wretched-demesne/beta/downloads/wretched-demesne-scenario-01-beta-tts-manifest-${SHORT_SHA}.json" \
             --asset-dir "wretched-demesne/beta/tts/assets/${SHORT_SHA}" \
             --git-sha "$GITHUB_SHA"
+
+# E1 sandbox workflow-only CI test
