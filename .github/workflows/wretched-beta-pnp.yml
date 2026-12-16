@@ -261,6 +261,66 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
 
+      - name: E1 sandbox one-shot publisher integrity denial rehearsal
+        if: github.repository == 'jmbjr/TheFountain-E1-sandbox' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        shell: bash
+        env:
+          BETA_APP_TOKEN: ${{ steps.beta_app.outputs.token }}
+          E1_APP_ID: ${{ vars.E1_BETA_PUBLISHER_APP_ID }}
+        run: |
+          set -euo pipefail
+          # One-shot rehearsal: only this disposable repository and exact saved output.
+          test "$GITHUB_REPOSITORY" = "jmbjr/TheFountain-E1-sandbox"
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_EVENT_NAME" = "push"
+          test "$E1_APP_ID" = "6206872"
+          test -n "$BETA_APP_TOKEN"
+          remote="https://github.com/jmbjr/TheFountain-E1-sandbox.git"
+          ref="refs/heads/beta-release"
+          expected="008fd25f87f2eb00d405166c91e62e944bc9317c"
+          ancestor="4e7596e44b0258f90add58fc231fa2979cc5362a"
+          release_dir="$RUNNER_TEMP/beta-output"
+          backup_ref="refs/heads/engineering/e1-sandbox-integrity-backup"
+          read_ref() {
+            git ls-remote --exit-code "$remote" "$1" | awk '{print $1}'
+          }
+          guard_refs() {
+            test "$(read_ref refs/heads/main)" = "$GITHUB_SHA"
+            test "$(read_ref "$ref")" = "$expected"
+            test "$(read_ref "$backup_ref")" = "$expected"
+          }
+          guard_refs
+          test "$(git -C "$release_dir" rev-parse HEAD)" = "$expected"
+          test "$(git -C "$release_dir" rev-parse HEAD^)" = "$ancestor"
+          # Use only the installation token from the existing protected environment.
+          # No token in URLs, command arguments, persistent config, or printed output.
+          askpass="$(mktemp "$RUNNER_TEMP/e1-integrity-askpass.XXXXXX")"
+          trap 'rm -f "$askpass"' EXIT
+          printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in *Username*) echo x-access-token ;; *) echo "$BETA_APP_TOKEN" ;; esac' > "$askpass"
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
+          unset GIT_TRACE GIT_TRACE_PACKET GIT_TRACE_CURL GIT_CURL_VERBOSE
+          expect_denied() {
+            local label="$1" pattern="$2" spec="$3" result
+            guard_refs
+            if result="$(git -C "$release_dir" -c credential.helper= -c http.extraheader= push --porcelain --force-with-lease="$ref:$expected" "$remote" "$spec" 2>&1)"; then
+              echo "::error::Unexpected success: $label; stop and use the retained backup for human-led recovery"
+              exit 1
+            fi
+            printf '%s\n' "$result"
+            # A network failure, expired token, local lease rejection or other denial
+            # is NOT proof of the intended server-side integrity rule.
+            if ! grep -q 'GH013' <<< "$result" || ! grep -Eiq "$pattern" <<< "$result"; then
+              echo "::error::Inconclusive $label; expected explicit GitHub ruleset denial"
+              exit 1
+            fi
+            guard_refs
+            echo "PASS: $label denied by GitHub ruleset; output and backup unchanged"
+          }
+          expect_denied "non-fast-forward update" 'cannot force-push|force pushes? (are )?not allowed|non-fast-forward (updates? )?(are )?(not allowed|prohibited)' "$ancestor:$ref"
+          expect_denied "deletion" 'cannot delete (this |the )?(branch|ref)|deletions? (are )?(not allowed|prohibited)|deleting (this |the )?(branch|ref) is not allowed' ":$ref"
+          # The existing next step must still complete an ordinary append.
+
       - name: Publish output only, and only if source is still main
         shell: bash
         env:
