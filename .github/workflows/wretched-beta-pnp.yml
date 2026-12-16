@@ -251,6 +251,37 @@ jobs:
           # Validate manifests/source identity instead; never rewrite history.
           python tools/beta_release_history.py verify --site "$RELEASE_DIR" --source-sha "$GITHUB_SHA"
 
+      - name: E1 sandbox bounded pause for concurrent release rehearsal
+        if: github.repository == 'jmbjr/TheFountain-E1-sandbox' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        shell: bash
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "jmbjr/TheFountain-E1-sandbox"
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_EVENT_NAME" = "push"
+          echo "E1 concurrent rehearsal: release A $GITHUB_SHA ready before publisher authentication"
+          # B must be merged through the unchanged protected PR process.
+          # Wait at most 20 minutes; a timeout must not publish A.
+          deadline=$((SECONDS + 1200))
+          while (( SECONDS < deadline )); do
+            remote_main="$(git ls-remote --exit-code origin refs/heads/main | awk '{print $1}')"
+            if [[ ! "$remote_main" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Cannot verify main; refusing release A"
+              exit 1
+            fi
+            if [[ "$remote_main" != "$GITHUB_SHA" ]]; then
+              echo "E1 concurrent rehearsal: superseding main observed $remote_main"
+              # Give B's push-triggered run a short opportunity to enter the queue.
+              sleep 45
+              echo "E1 concurrent rehearsal: resume A into existing production-equivalent stale publication guard"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::E1 concurrent rehearsal timed out without a superseding main; release A not published"
+          exit 1
+
       - name: Mint dedicated publisher GitHub App token (protected environment)
         uses: actions/create-github-app-token@v3
         id: beta_app
