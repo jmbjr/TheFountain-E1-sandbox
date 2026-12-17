@@ -1,3 +1,5 @@
+> **SANDBOX-ONLY resume pointer — December 16, 2026 Pacific time.** This is the disposable E1 rehearsal repository, not production. For current rehearsal status and next test, read [E1_SANDBOX_HANDOFF.md](E1_SANDBOX_HANDOFF.md) and [E1_SANDBOX_REHEARSAL.md](E1_SANDBOX_REHEARSAL.md). Tested predecessor: source `4592af1a773150be94b6b3bd4f70f3a3ba050313`, output `c3f229ada7eb01c0a242baf07e8ece9c79656a38`; original 77 releases/10,932 files verified. Remaining hard gate: actual ordinary Write collaborator and credential isolation tests, then final audit and human acceptance. Production PR #206 remains Draft. Reconcile live refs, PRs and rulesets before resuming. The following is the inherited production-candidate snapshot, not current sandbox state or accepted production policy.
+
 # TheFountain — current state and fresh-session handoff
 
 **Reconciled on** · 13 December 2026 (Pacific); snapshot, not a live feed.
