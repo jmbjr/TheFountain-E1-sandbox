@@ -1,0 +1,136 @@
+name: E1 sandbox historical integrity audit
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/e1-sandbox-history-audit.yml"
+  workflow_run:
+    workflows: ["Build Wretched Beta Release"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  history-audit:
+    if: >-
+      github.repository == 'jmbjr/TheFountain-E1-sandbox' &&
+      ((github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact original seed and trusted audit code
+        uses: actions/checkout@v4
+        with:
+          ref: b19ba40c7b78ef11f134eda0ac0346cedc57249b
+          path: original
+          persist-credentials: false
+
+      - name: Pin release output and expected source
+        id: pins
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_SOURCE: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "jmbjr/TheFountain-E1-sandbox"
+          remote="https://github.com/jmbjr/TheFountain-E1-sandbox.git"
+          if [ "$EVENT" = "pull_request" ]; then
+            # Premerge audit is pinned to the already successful Step 19 release.
+            output="ca341b0fc3d3632ca9279e6bfa36fcf022a52919"
+            source="5777419120f57da8a392622883031d5be51d0219"
+          else
+            output="$(git ls-remote --exit-code "$remote" refs/heads/beta-release | awk '{print $1}')"
+            if [ "$EVENT" = "workflow_run" ]; then
+              source="$RELEASE_SOURCE"
+            else
+              source="$(git ls-remote --exit-code "$remote" refs/heads/main | awk '{print $1}')"
+            fi
+          fi
+          [[ "$output" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          printf 'output=%s\nsource=%s\n' "$output" "$source" >> "$GITHUB_OUTPUT"
+          printf 'Pinned output=%s\nExpected release source=%s\n' "$output" "$source"
+
+      - name: Checkout pinned release output (data only)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pins.outputs.output }}
+          path: output
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Reconstruct and verify original SHA-256 baseline
+        shell: bash
+        env:
+          EXPECTED_OUTPUT: ${{ steps.pins.outputs.output }}
+          EXPECTED_SOURCE: ${{ steps.pins.outputs.source }}
+        run: |
+          set -euo pipefail
+          test "$(git -C original rev-parse HEAD)" = "b19ba40c7b78ef11f134eda0ac0346cedc57249b"
+          test "$(git -C original rev-parse HEAD:wretched-demesne/beta)" = "520e80138e73d09e8c6937f9d7736714e80994fe"
+          test "$(git -C output rev-parse HEAD)" = "$EXPECTED_OUTPUT"
+          audit="$RUNNER_TEMP/e1-history-audit"
+          mkdir -p "$audit"
+          # Never run code from the output checkout or download prior run artifacts.
+          python original/tools/e1_release_audit.py baseline --root original --file "$audit/baseline.json"
+          python - "$audit/baseline.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          b = json.loads(Path(sys.argv[1]).read_text())
+          assert len(b["versions"]) == 77, "Wrong original release count"
+          assert len(b["files"]) == 10932, "Wrong original immutable file count"
+          PY
+          python original/tools/e1_release_audit.py compare --root output --file "$audit/baseline.json" | tee "$audit/comparison.json"
+          python - "$audit" <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          audit = Path(sys.argv[1])
+          report = json.loads((audit / "comparison.json").read_text())
+          assert report["old_versions"] == 77 and report["old_files"] == 10932
+          assert report["source_sha"] == os.environ["EXPECTED_SOURCE"], "Output is not the intended release"
+          catalog = json.loads(Path("output/wretched-demesne/beta/versions.json").read_text())
+          versions = {v["git_sha"] for v in catalog["versions"]}
+          # Check the specific concurrency result as well as original parity.
+          assert "e6014768ce1faf227a77d03993e3a60b58100c42" in versions, "Successful B missing"
+          assert "73d354d26c383d70656f690a0e5dfe7a747e46b5" not in versions, "Stale A was published"
+          report.update({
+              "baseline_seed": "b19ba40c7b78ef11f134eda0ac0346cedc57249b",
+              "baseline_beta_tree": "520e80138e73d09e8c6937f9d7736714e80994fe",
+              "baseline_sha256": hashlib.sha256((audit / "baseline.json").read_bytes()).hexdigest(),
+              "output_sha": os.environ["EXPECTED_OUTPUT"],
+              "original_files_verified": 10932,
+              "original_versions_verified": 77,
+              "result": "PASS",
+          })
+          (audit / "comparison.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+          print(json.dumps(report, sort_keys=True))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("## Historical SHA-256 parity: PASS\n\n")
+              f.write("All 10,932 original immutable files and 77 original version paths preserved.\n\n")
+              f.write("Source: `" + report["source_sha"] + "`\n\n")
+              f.write("Output: `" + report["output_sha"] + "`\n\n")
+              f.write("Current files: " + str(report["current_files"]) + "; current versions: " + str(report["current_versions"]) + "\n")
+          PY
+
+      - name: Retain exact baseline and comparison evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: e1-history-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e1-history-audit/
+          if-no-files-found: error
+          retention-days: 90
